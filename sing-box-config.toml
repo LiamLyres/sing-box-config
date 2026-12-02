@@ -1,0 +1,241 @@
+#:schema https://sing-box.sagernet.org/schema.json
+
+# "$schema" = "https://sing-box.sagernet.org/schema.json"
+
+# ---------------- 日志配置 ----------------
+[log]
+level = "info"       # 日志级别：trace / debug / info / warn / error / fatal / panic
+timestamp = true     # 每条日志附带时间戳，方便排查问题
+
+# ---------------- DNS 配置 ----------------
+[dns]
+final = "google-dns"        # 未命中任何 DNS 规则时的默认 DNS 服务器
+# strategy = "prefer_ipv4"  # 优先使用 IPv4 地址，减少双栈环境连接超时
+strategy = "ipv4_only"      # 仅使用 IPv4 地址
+
+[[dns.servers]]
+tag = "google-dns"          # 海外域名解析器标签
+type = "tls"                # DNS-over-TLS (DoT)
+server = "8.8.8.8"          # 上游 DNS IP
+domain_resolver = "ali-dns" # 用于解析 DNS 服务器域名的解析器
+detour = "proxy"            # 走代理出站发送查询，防止 DNS 污染
+
+[[dns.servers]]
+tag = "ali-dns"             # 国内域名解析器标签
+type = "udp"                # 普通 UDP DNS
+server = "223.5.5.5"        # 阿里公共 DNS，直连查询更快
+
+# DNS 规则按顺序匹配
+[[dns.rules]]
+rule_set = "geosite-ads"
+action = "predefined"       # 直接返回预定义响应，不向外查询广告域名
+rcode = "NOERROR"
+
+[[dns.rules]]
+rule_set = "custom-force-proxy"
+action = "route"
+server = "google-dns"       # 强制代理域名走海外 DNS
+
+[[dns.rules]]
+rule_set = "geosite-cn"
+action = "route"
+server = "ali-dns"          # 国内域名走国内 DNS
+
+[[dns.rules]]
+rule_set = ["geosite-netflix", "geosite-telegram", "geosite-openai"]
+action = "route"
+server = "google-dns"       # 流媒体 / TG / AI 走海外 DNS
+
+# ---------------- 入站配置 ----------------
+[[inbounds]]
+type = "tun"                # 虚拟网卡模式，接管系统全局/路由流量
+tag = "tun-in"
+address = ["172.19.0.1/30", "fdfe:dcba:9876::1/126"] # TUN 虚拟接口 IPv4 / IPv6 地址
+auto_route = true           # 自动接管并配置系统路由表
+strict_route = true         # 严格路由，防止流量绕过 TUN 泄漏
+
+# ---------------- 出站配置 ----------------
+[[outbounds]]
+type = "selector"           # 手动切换策略组
+tag = "proxy"
+outbounds = ["vless-ws", "auto", "direct"]
+default = "vless-ws"        # 默认选中的出站
+
+[[outbounds]]
+type = "selector"           # 流媒体专用分组
+tag = "streaming-out"
+outbounds = ["proxy", "vless-ws", "direct"]
+default = "proxy"
+
+[[outbounds]]
+type = "selector"           # Telegram 专用分组
+tag = "telegram-out"
+outbounds = ["proxy", "vless-ws", "direct"]
+default = "proxy"
+
+[[outbounds]]
+type = "selector"           # AI 服务专用分组
+tag = "ai-out"
+outbounds = ["proxy", "vless-ws", "direct"]
+default = "proxy"
+
+[[outbounds]]
+type = "urltest"            # 自动测速选择最低延迟节点
+tag = "auto"
+outbounds = ["vless-ws"]
+url = "https://www.gstatic.com/generate_204"
+interval = "3m"             # 每 3 分钟测速一次
+tolerance = 50              # 延迟差小于 50ms 不频繁切换
+
+[[outbounds]]
+type = "vless"              # 核心节点：VLESS + WebSocket + TLS
+tag = "vless-ws"
+server = "TODO: 填写你的服务器地址 (address)"
+server_port = 443
+uuid = "TODO: 填写你的用户 ID (UUID)"
+
+[outbounds.tls]
+enabled = true
+server_name = "TODO: 填写你的域名 (通常与 address 一致，如有单独 SNI 则填 SNI)"
+
+[outbounds.tls.utls]
+enabled = true
+fingerprint = "chrome"      # 模拟 Chrome TLS 指纹
+
+[outbounds.transport]
+type = "ws"
+path = "TODO: 填写你的 WebSocket 路径 (必须以 / 开头，例如 /vless)"
+
+[outbounds.transport.headers]
+Host = "TODO: 填写你的伪装域名 (通常与 address 一致)"
+
+[[outbounds]]
+type = "direct"             # 直连出站
+tag = "direct"
+
+# ---------------- 路由配置 ----------------
+[route]
+final = "proxy"                     # 未命中任何规则的流量默认走代理
+auto_detect_interface = true        # 自动识别物理出口网卡，避免直连回环
+default_domain_resolver = "ali-dns" # 默认域名解析器（1.12+ 推荐显式配置）
+
+# 自定义高优先级规则集（放在国内直连规则之前，确保如 GitHub 等优先走代理）
+[[route.rule_set]]
+tag = "custom-force-proxy"
+type = "inline"
+
+[[route.rule_set.rules]]
+domain_suffix = ["github.com", "github.io", "githubusercontent.com", "githubassets.com"]
+
+# 远程规则集：广告域名分类（用于屏蔽广告域名与 DNS 拦截）
+[[route.rule_set]]
+tag = "geosite-ads"
+type = "remote"                     # 从远程地址拉取规则集
+format = "binary"                   # 二进制 .srs 格式，体积小、加载快
+url = "https://raw.githubusercontent.com/SagerNet/sing-geosite/rule-set/geosite-category-ads-all.srs"
+update_interval = "1d"              # 规则集自动更新周期（每 1 天检查更新）
+
+# 远程规则集：Netflix 等流媒体域名分类（配合 streaming-out 分组）
+[[route.rule_set]]
+tag = "geosite-netflix"
+type = "remote"                     # 远程规则集
+format = "binary"                   # 二进制 .srs 格式
+url = "https://raw.githubusercontent.com/SagerNet/sing-geosite/rule-set/geosite-netflix.srs"
+update_interval = "1d"              # 每 1 天更新一次
+
+# 远程规则集：Telegram 域名分类（配合 telegram-out 分组）
+[[route.rule_set]]
+tag = "geosite-telegram"
+type = "remote"                     # 远程规则集
+format = "binary"                   # 二进制 .srs 格式
+url = "https://raw.githubusercontent.com/SagerNet/sing-geosite/rule-set/geosite-telegram.srs"
+update_interval = "1d"              # 每 1 天更新一次
+
+# 远程规则集：OpenAI / AI 相关域名分类（配合 ai-out 分组）
+[[route.rule_set]]
+tag = "geosite-openai"
+type = "remote"                     # 远程规则集
+format = "binary"                   # 二进制 .srs 格式
+url = "https://raw.githubusercontent.com/SagerNet/sing-geosite/rule-set/geosite-openai.srs"
+update_interval = "1d"              # 每 1 天更新一次
+
+# 远程规则集：中国大陆常见域名分类（用于国内域名直连与国内 DNS 分流）
+[[route.rule_set]]
+tag = "geosite-cn"
+type = "remote"                     # 远程规则集
+format = "binary"                   # 二进制 .srs 格式
+url = "https://raw.githubusercontent.com/SagerNet/sing-geosite/rule-set/geosite-cn.srs"
+update_interval = "1d"              # 每 1 天更新一次
+
+# 远程规则集：中国大陆 IP 地址段（补充未走域名或已解析为 IP 的国内流量直连）
+[[route.rule_set]]
+tag = "geoip-cn"
+type = "remote"                     # 远程规则集
+format = "binary"                   # 二进制 .srs 格式
+url = "https://raw.githubusercontent.com/SagerNet/sing-geoip/rule-set/geoip-cn.srs"
+update_interval = "1d"              # 每 1 天更新一次
+
+# 路由规则（严格按自上而下顺序匹配）
+[[route.rules]]
+action = "sniff"                    # 嗅探流量协议与 SNI/域名
+
+[[route.rules]]
+protocol = "dns"
+action = "hijack-dns"               # 劫持 DNS 流量交由 sing-box DNS 模块处理
+
+[[route.rules]]
+ip_cidr = ["127.0.0.0/8","::1/128"]
+action = "route"
+outbound = "direct"                 # 本机回环流量直连
+
+[[route.rules]]
+domain_suffix = ["localhost"]
+action = "route"
+outbound = "direct"                 # 本机回环域名直连
+
+[[route.rules]]
+rule_set = "geosite-ads"
+action = "reject"                   # 拦截广告流量
+
+[[route.rules]]
+rule_set = "custom-force-proxy"
+action = "route"
+outbound = "proxy"                  # 自定义强制代理域名优先走 proxy
+
+[[route.rules]]
+rule_set = "geosite-netflix"
+action = "route"
+outbound = "streaming-out"          # 流媒体走专用分组
+
+[[route.rules]]
+rule_set = "geosite-telegram"
+action = "route"
+outbound = "telegram-out"           # Telegram 走专用分组
+
+[[route.rules]]
+rule_set = "geosite-openai"
+action = "route"
+outbound = "ai-out"                 # AI 服务走专用分组
+
+[[route.rules]]
+rule_set = ["geosite-cn", "geoip-cn"]
+action = "route"
+outbound = "direct"                 # 国内域名与 IP 直连
+
+[[route.rules]]
+ip_is_private = true
+action = "route"
+outbound = "direct"                 # 局域网/私有 IP 直连
+
+# ---------------- 实验性功能 ----------------
+[experimental.clash_api]
+external_controller = "127.0.0.1:9090"
+external_ui = "metacubexd"
+external_ui_download_url = "https://github.com/MetaCubeX/metacubexd/archive/refs/heads/gh-pages.zip"
+external_ui_download_detour = "proxy"
+secret = "TODO: 设置你的面板访问密码 (可自定义任意字符串)"
+default_mode = "rule"
+
+[experimental.cache_file]
+enabled = true
+path = "cache.db"
