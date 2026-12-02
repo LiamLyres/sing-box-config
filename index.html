@@ -1,0 +1,409 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>sing-box Config Generator</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #f6f8fa;
+      --card: #ffffff;
+      --text: #1f2328;
+      --muted: #59636e;
+      --border: #d1d9e0;
+      --accent: #0969da;
+      --accent-hover: #0550ae;
+      --danger: #cf222e;
+      --ok: #1a7f37;
+      --code-bg: #f0f3f6;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0d1117;
+        --card: #161b22;
+        --text: #e6edf3;
+        --muted: #8b949e;
+        --border: #30363d;
+        --accent: #2f81f7;
+        --accent-hover: #58a6ff;
+        --danger: #f85149;
+        --ok: #3fb950;
+        --code-bg: #0d1117;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+    .wrap {
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 24px 16px 48px;
+    }
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 8px;
+      margin-bottom: 16px;
+    }
+    h1 { margin: 0; font-size: 1.5rem; }
+    .badge {
+      font-size: 0.85rem;
+      color: var(--ok);
+    }
+    .note {
+      margin: 0 0 20px;
+      padding: 10px 14px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: var(--card);
+      font-size: 0.9rem;
+      color: var(--muted);
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: minmax(300px, 420px) minmax(0, 1fr);
+      gap: 20px;
+      align-items: start;
+    }
+    @media (max-width: 840px) {
+      .grid { grid-template-columns: 1fr; }
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 20px;
+    }
+    .field { margin-bottom: 14px; }
+    label {
+      display: block;
+      font-size: 0.88rem;
+      font-weight: 600;
+      margin-bottom: 5px;
+    }
+    label span { font-weight: 400; color: var(--muted); }
+    input {
+      width: 100%;
+      padding: 8px 10px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      background: var(--bg);
+      color: var(--text);
+      font-size: 0.92rem;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+    input:focus { outline: 2px solid var(--accent); border-color: transparent; }
+    .row { display: flex; gap: 8px; }
+    .row input { flex: 1; }
+    .hint { font-size: 0.78rem; color: var(--muted); margin-top: 3px; }
+    .actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-top: 18px;
+    }
+    button {
+      padding: 9px 14px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--text);
+      font-size: 0.9rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button.primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #fff;
+    }
+    button.primary:hover { background: var(--accent-hover); }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    .status {
+      margin-top: 12px;
+      font-size: 0.85rem;
+      min-height: 1.2em;
+    }
+    .status.error { color: var(--danger); }
+    .status.ok { color: var(--ok); }
+    .preview-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 10px;
+      font-size: 0.88rem;
+      color: var(--muted);
+    }
+    pre {
+      margin: 0;
+      padding: 14px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--code-bg);
+      overflow: auto;
+      max-height: 680px;
+      font-size: 0.82rem;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <h1>sing-box Config Generator</h1>
+      <span class="badge" id="loadState">正在加载 sing-box-config.toml…</span>
+    </header>
+
+    <p class="note">
+      基于仓库内的 <code>sing-box-config.toml</code> 实时转换，所有敏感信息仅在你的浏览器本地填写与生成，不会发送到任何服务器。
+    </p>
+
+    <div class="grid">
+      <form class="card" id="configForm" novalidate>
+        <div class="field">
+          <label for="server">服务器地址 <span>(server) *</span></label>
+          <input id="server" name="server" type="text" placeholder="example.com" required autocomplete="off" />
+        </div>
+
+        <div class="field">
+          <label for="port">服务器端口 <span>(server_port) *</span></label>
+          <input id="port" name="port" type="number" min="1" max="65535" value="443" required />
+        </div>
+
+        <div class="field">
+          <label for="uuid">用户 ID <span>(uuid) *</span></label>
+          <input id="uuid" name="uuid" type="text" placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" required autocomplete="off" />
+        </div>
+
+        <div class="field">
+          <label for="sni">TLS SNI <span>(tls.server_name)</span></label>
+          <input id="sni" name="sni" type="text" placeholder="留空默认与服务器地址一致" autocomplete="off" />
+        </div>
+
+        <div class="field">
+          <label for="wsPath">WebSocket 路径 <span>(transport.path) *</span></label>
+          <input id="wsPath" name="wsPath" type="text" placeholder="/vless" required autocomplete="off" />
+          <div class="hint">必须以 <code>/</code> 开头</div>
+        </div>
+
+        <div class="field">
+          <label for="wsHost">伪装域名 <span>(transport.headers.Host)</span></label>
+          <input id="wsHost" name="wsHost" type="text" placeholder="留空默认与服务器地址一致" autocomplete="off" />
+        </div>
+
+        <div class="field">
+          <label for="clashSecret">面板访问密码 <span>(clash_api.secret) *</span></label>
+          <div class="row">
+            <input id="clashSecret" name="clashSecret" type="text" placeholder="自定义面板密码" required autocomplete="off" />
+            <button type="button" id="genSecretBtn">随机生成</button>
+          </div>
+        </div>
+
+        <div class="actions">
+          <button type="submit" class="primary" id="downloadBtn" disabled>下载 config.json</button>
+          <button type="button" id="copyBtn" disabled>复制 JSON</button>
+        </div>
+
+        <div class="status" id="statusMsg"></div>
+      </form>
+
+      <div class="card">
+        <div class="preview-head">
+          <span>JSON 预览 (config.json)</span>
+          <a href="./sing-box-config.toml" target="_blank" rel="noopener">查看原始 TOML</a>
+        </div>
+        <pre id="preview">加载中…</pre>
+      </div>
+    </div>
+  </div>
+
+  <script type="module">
+    const TOML_URL = "./sing-box-config.toml";
+    const $ = (id) => document.getElementById(id);
+
+    let baseConfig = null;
+
+    async function loadTomlParser() {
+      try {
+        return await import("https://cdn.jsdelivr.net/npm/smol-toml@1.3.1/+esm");
+      } catch {
+        return await import("https://esm.sh/smol-toml@1.3.1");
+      }
+    }
+
+    function randomSecret(len = 24) {
+      const chars = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";
+      const bytes = new Uint8Array(len);
+      crypto.getRandomValues(bytes);
+      return Array.from(bytes, (b) => chars[b % chars.length]).join("");
+    }
+
+    function findRemainingTodos(obj, path = "") {
+      const hits = [];
+      if (typeof obj === "string") {
+        if (obj.startsWith("TODO:")) hits.push(path);
+      } else if (Array.isArray(obj)) {
+        obj.forEach((v, i) => hits.push(...findRemainingTodos(v, `${path}[${i}]`)));
+      } else if (obj && typeof obj === "object") {
+        for (const [k, v] of Object.entries(obj)) {
+          hits.push(...findRemainingTodos(v, path ? `${path}.${k}` : k));
+        }
+      }
+      return hits;
+    }
+
+    function readValues() {
+      return {
+        server: $("server").value.trim(),
+        port: Number($("port").value),
+        uuid: $("uuid").value.trim(),
+        sni: $("sni").value.trim(),
+        wsPath: $("wsPath").value.trim(),
+        wsHost: $("wsHost").value.trim(),
+        clashSecret: $("clashSecret").value.trim(),
+      };
+    }
+
+    function buildConfig(values) {
+      const cfg = structuredClone(baseConfig);
+      const vless = cfg.outbounds?.find((o) => o.tag === "vless-ws")
+        ?? cfg.outbounds?.find((o) => o.type === "vless");
+
+      if (!vless) throw new Error("未在模板中找到 vless-ws 出站节点");
+
+      if (values.server) vless.server = values.server;
+      if (Number.isInteger(values.port) && values.port >= 1 && values.port <= 65535) {
+        vless.server_port = values.port;
+      }
+      if (values.uuid) vless.uuid = values.uuid;
+
+      const effectiveSni = values.sni || values.server;
+      if (effectiveSni && vless.tls) vless.tls.server_name = effectiveSni;
+
+      if (values.wsPath && vless.transport) vless.transport.path = values.wsPath;
+
+      const effectiveHost = values.wsHost || values.server;
+      if (effectiveHost && vless.transport?.headers) {
+        vless.transport.headers.Host = effectiveHost;
+      }
+
+      if (values.clashSecret && cfg.experimental?.clash_api) {
+        cfg.experimental.clash_api.secret = values.clashSecret;
+      }
+
+      return cfg;
+    }
+
+    function validate(values) {
+      if (!values.server) return "请填写服务器地址 (server)";
+      if (!Number.isInteger(values.port) || values.port < 1 || values.port > 65535) {
+        return "端口必须是 1-65535 之间的整数";
+      }
+      if (!values.uuid) return "请填写用户 ID (uuid)";
+      if (!values.wsPath) return "请填写 WebSocket 路径 (path)";
+      if (!values.wsPath.startsWith("/")) return "WebSocket 路径必须以 / 开头";
+      if (!values.clashSecret) return "请填写面板访问密码 (clash_api.secret)";
+      return null;
+    }
+
+    function setStatus(msg, type = "") {
+      const el = $("statusMsg");
+      el.textContent = msg;
+      el.className = type ? `status ${type}` : "status";
+    }
+
+    function renderPreview() {
+      if (!baseConfig) return;
+      try {
+        const cfg = buildConfig(readValues());
+        $("preview").textContent = JSON.stringify(cfg, null, 2);
+      } catch (err) {
+        setStatus(err.message, "error");
+      }
+    }
+
+    function prepareFinalJson() {
+      const values = readValues();
+      const err = validate(values);
+      if (err) {
+        setStatus(err, "error");
+        return null;
+      }
+      const cfg = buildConfig(values);
+      const todos = findRemainingTodos(cfg);
+      if (todos.length > 0) {
+        setStatus(`仍有未替换的 TODO 字段：${todos.join(", ")}`, "error");
+        return null;
+      }
+      return JSON.stringify(cfg, null, 2);
+    }
+
+    $("genSecretBtn").addEventListener("click", () => {
+      $("clashSecret").value = randomSecret();
+      renderPreview();
+      setStatus("");
+    });
+
+    $("configForm").addEventListener("input", () => {
+      renderPreview();
+      setStatus("");
+    });
+
+    $("configForm").addEventListener("submit", (e) => {
+      e.preventDefault();
+      const json = prepareFinalJson();
+      if (!json) return;
+
+      const blob = new Blob([json + "\n"], { type: "application/json;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "config.json";
+      a.click();
+      URL.revokeObjectURL(url);
+      setStatus("已生成并开始下载 config.json", "ok");
+    });
+
+    $("copyBtn").addEventListener("click", async () => {
+      const json = prepareFinalJson();
+      if (!json) return;
+      try {
+        await navigator.clipboard.writeText(json);
+        setStatus("已复制 JSON 到剪贴板", "ok");
+      } catch {
+        setStatus("剪贴板写入失败，请手动从右侧预览复制", "error");
+      }
+    });
+
+    async function init() {
+      try {
+        const [{ parse }, res] = await Promise.all([
+          loadTomlParser(),
+          fetch(TOML_URL, { cache: "no-cache" }),
+        ]);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        baseConfig = parse(await res.text());
+        $("loadState").textContent = "已加载 sing-box-config.toml";
+        $("downloadBtn").disabled = false;
+        $("copyBtn").disabled = false;
+        renderPreview();
+      } catch (err) {
+        $("loadState").textContent = "模板加载失败";
+        $("loadState").style.color = "var(--danger)";
+        $("preview").textContent =
+          `无法加载 ${TOML_URL}：${err.message}\n请通过 GitHub Pages 或本地 HTTP 服务访问本页面（不支持 file:// 直接打开）。`;
+      }
+    }
+
+    init();
+  </script>
+</body>
+</html>
