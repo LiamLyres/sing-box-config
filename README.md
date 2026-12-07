@@ -6,7 +6,21 @@
 
 ## 简体中文
 
-一份使用 TOML 格式编写、带详细中文注释的 [sing-box](https://sing-box.sagernet.org/)（1.12+）配置模板，并附带基于 GitHub Pages 的纯前端在线配置生成器。
+一份使用 TOML 格式编写、带详细中文注释的 [sing-box](https://sing-box.sagernet.org/) 配置模板（目标 **1.14.8 稳定版 / 1.15.x 兼容**），并附带基于 GitHub Pages 的纯前端在线配置生成器。
+
+### 版本
+
+| 项目 | 值 |
+| --- | --- |
+| 目标内核 | **sing-box 1.14.8**（当前稳定版）／ **1.15.x** 语义兼容 |
+| 已废弃字段规避 | `tun.stack`（1.15 废弃、1.17 移除）、`rule-set.download_detour`（1.14 废弃、1.16 移除）—— 均未使用 |
+| 已移除写法规避 | legacy DNS server `address`、`inbound.sniff`、`block`/`dns` 出站、TUN `inet4_address`、`geosite.db` 规则集（1.12 ~ 1.14 移除） |
+| 硬校验 | `sing-box check -c config.json` 通过（校验记录见文件头注释） |
+| 升级检查 | `sing-box version` → `sing-box check -c config.json`；出现 `deprecated` / `removed` 时按 [官方迁移指南](https://sing-box.sagernet.org/migration/) 与 [废弃功能列表](https://sing-box.sagernet.org/deprecated/) 对照修改 |
+
+> 说明：sing-box 没有「配置版本号」字段，版本信息由配置文件头注释、本表格与生成器徽章共同承载，可靠校验只有 `sing-box check`。
+>
+> 另：官方 1.15 线目前仍为 alpha（`v1.15.0-alpha.17`），**不存在 `v1.15.1` 正式发布**；若客户端显示 1.15.1，请用 `sing-box version` 确认内核实际版本。
 
 ### 在线配置生成器
 
@@ -22,11 +36,13 @@
   - 国内域名走阿里 UDP DNS（`223.5.5.5`）直连解析
   - 海外 / 流媒体 / Telegram / AI / 强制代理域名走 Google DoT（`8.8.8.8`）经代理解析，防止 DNS 污染
   - 广告域名在 DNS 与路由层双重拦截
+  - 面板「全局直连 / 全局代理」模式与 DNS 联动（`clash_mode`）
 - **精细分流与策略组**：
   - 自定义高优先级 `custom-force-proxy` 规则集（默认含 GitHub 域名）
   - 独立策略组：`streaming-out`（Netflix）、`telegram-out`（Telegram）、`ai-out`（OpenAI）
   - 中国大陆域名 / IP（`geosite-cn` / `geoip-cn`）及局域网流量直连
   - `auto` 自动测速组与 `proxy` 手动切换组
+- **规则集下载**：6 个远程 `.srs` 规则集走 jsDelivr Fastly CDN 镜像，由显式 `http_clients`（1.14+ 写法）经代理下载
 - **可视化面板**：内置 `clash_api`（`127.0.0.1:9090`），默认拉取 [MetaCubeXD](https://github.com/MetaCubeX/metacubexd) 面板，开启 `cache_file` 持久化缓存。
 
 ### 需填写字段
@@ -49,7 +65,21 @@
 
 ## English
 
-A well-commented [sing-box](https://sing-box.sagernet.org/) (1.12+) configuration template maintained in TOML format, paired with a client-side GitHub Pages web generator.
+A well-commented [sing-box](https://sing-box.sagernet.org/) configuration template written in TOML (target: **1.14.8 stable / 1.15.x compatible**), paired with a client-side GitHub Pages web generator.
+
+### Version
+
+| Item | Value |
+| --- | --- |
+| Target core | **sing-box 1.14.8** (current stable) / semantically compatible with **1.15.x** |
+| Deprecated fields avoided | `tun.stack` (deprecated 1.15, removed 1.17), `rule-set.download_detour` (deprecated 1.14, removed 1.16) |
+| Removed syntax avoided | legacy DNS server `address`, `inbound.sniff`, `block`/`dns` outbounds, TUN `inet4_address`, `geosite.db` rule-sets (removed in 1.12 – 1.14) |
+| Hard validation | `sing-box check -c config.json` passes (see the header comment of the TOML) |
+| Upgrade check | `sing-box version` → `sing-box check -c config.json`; on `deprecated` / `removed`, follow the [official migration guide](https://sing-box.sagernet.org/migration/) and [deprecated feature list](https://sing-box.sagernet.org/deprecated/) |
+
+> sing-box has no config version field, so version info lives in the TOML header, this table and the generator badge; the only reliable gate is `sing-box check`.
+>
+> Note: the official 1.15 line is still alpha (`v1.15.0-alpha.17`); **no `v1.15.1` release exists**. If a client reports 1.15.1, confirm with `sing-box version`.
 
 ### Online Config Generator
 
@@ -65,11 +95,13 @@ Open **[sing-box Config Generator](https://liamlyres.github.io/sing-box-config/)
   - Chinese domains resolved directly via Alibaba DNS (`223.5.5.5`)
   - International, streaming, Telegram, AI, and forced-proxy domains resolved via Google DoT (`8.8.8.8`) through the proxy outbound
   - Ad blocking at both DNS and routing layers
+  - Dashboard "global direct / global proxy" modes wired into DNS via `clash_mode`
 - **Routing & Selector Groups**:
   - High-priority inline `custom-force-proxy` rule set (GitHub domains by default)
   - Dedicated selector groups: `streaming-out` (Netflix), `telegram-out` (Telegram), and `ai-out` (OpenAI)
   - Direct routing for China domains/IPs (`geosite-cn` / `geoip-cn`) and private networks
   - `auto` URL-test group and `proxy` manual selector
+- **Rule-set downloads**: six remote `.srs` rule-sets served from the jsDelivr Fastly CDN mirror, fetched through explicit `http_clients` (1.14+ syntax) via the proxy
 - **Dashboard**: `clash_api` on `127.0.0.1:9090` with [MetaCubeXD](https://github.com/MetaCubeX/metacubexd) UI and `cache_file` enabled.
 
 ### Required Fields

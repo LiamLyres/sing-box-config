@@ -1,6 +1,19 @@
 #:schema https://sing-box.sagernet.org/schema.json
 
-# "$schema" = "https://sing-box.sagernet.org/schema.json"
+# ==========================================================================================
+# sing-box 配置模板（TOML）
+#
+# 目标版本 : sing-box 1.14.8（官方最新稳定版） / 1.15.x 语法兼容
+# 校验记录 : 2026-12-07 通过 sing-box 1.14.6 `sing-box check`
+# 版本口径 : 官方仓库当前最高发布 tag 为 v1.14.8，1.15.0 仍处于 alpha（v1.15.0-alpha.17，
+#            2026-12-06）。因此本配置按「1.14 稳定版 + 1.15 语义」编写：1.15 新增字段不强制使用，
+#            1.15 起废弃的字段（如 tun.stack）一律不写，升到 1.15 正式版无需再改。
+# 兼容基线 : 不使用 1.12 / 1.13 / 1.14 已移除的旧写法
+#            （legacy DNS server address、inbound sniff、block/dns 出站、
+#              TUN inet4_address、rule-set download_detour）。
+# 加载方式 : 命令行 sing-box 只读 JSON，需先把本文件转换为 config.json；
+#            图形客户端（SFA / SFI / SFT / SFM）可直接读取 TOML。
+# ==========================================================================================
 
 # ---------------- 日志配置 ----------------
 [log]
@@ -11,13 +24,13 @@ timestamp = true     # 每条日志附带时间戳，方便排查问题
 [dns]
 final = "google-dns"        # 未命中任何 DNS 规则时的默认 DNS 服务器
 # strategy = "prefer_ipv4"  # 优先使用 IPv4 地址，减少双栈环境连接超时
-strategy = "ipv4_only"      # 仅使用 IPv4 地址
+strategy = "ipv4_only"      # 仅使用 IPv4 地址（1.12+ 仍为合法顶层选项，逐服务器 strategy 已废弃）
 
 [[dns.servers]]
 tag = "google-dns"          # 海外域名解析器标签
 type = "tls"                # DNS-over-TLS (DoT)
 server = "8.8.8.8"          # 上游 DNS IP
-domain_resolver = "ali-dns" # 用于解析 DNS 服务器域名的解析器
+domain_resolver = "ali-dns" # 显式指定解析器（1.14 起「缺省解析器」写法已移除）
 detour = "proxy"            # 走代理出站发送查询，防止 DNS 污染
 
 [[dns.servers]]
@@ -30,6 +43,15 @@ server = "223.5.5.5"        # 阿里公共 DNS，直连查询更快
 rule_set = "geosite-ads"
 action = "predefined"       # 直接返回预定义响应，不向外查询广告域名
 rcode = "NOERROR"
+
+# 面板手动模式：与 clash_api 的 Direct / Proxy 模式联动（默认 rule 模式下不生效）
+[[dns.rules]]
+clash_mode = "Direct"
+server = "ali-dns"          # 全局直连模式：一律用国内 DNS
+
+[[dns.rules]]
+clash_mode = "Proxy"
+server = "google-dns"       # 全局代理模式：一律用海外 DNS
 
 [[dns.rules]]
 rule_set = "custom-force-proxy"
@@ -46,13 +68,22 @@ rule_set = ["geosite-netflix", "geosite-telegram", "geosite-openai"]
 action = "route"
 server = "google-dns"       # 流媒体 / TG / AI 走海外 DNS
 
+# 【可选·防 DNS 死锁】节点地址若填的是「域名」而非 IP，必须把该域名交给国内 DNS 解析，
+# 否则会出现「解析节点域名 -> 需要先连上节点」的环路。取消下面四行注释并改成你的域名即可：
+# [[dns.rules]]
+# domain = ["node.example.com"]
+# action = "route"
+# server = "ali-dns"
+
 # ---------------- 入站配置 ----------------
 [[inbounds]]
 type = "tun"                # 虚拟网卡模式，接管系统全局/路由流量
 tag = "tun-in"
-address = ["172.19.0.1/30", "fdfe:dcba:9876::1/126"] # TUN 虚拟接口 IPv4 / IPv6 地址
+address = ["172.19.0.1/30", "fdfe:dcba:9876::1/126"] # TUN 虚拟接口 IPv4 / IPv6 地址（1.14 起无需 dns_mode 即默认 hijack）
 auto_route = true           # 自动接管并配置系统路由表
 strict_route = true         # 严格路由，防止流量绕过 TUN 泄漏
+# 注意：sing-box 1.15.0 起 tun.stack 已废弃（1.17.0 移除），内置 TCP/IP 栈成为默认，
+#      因此这里不再写 stack = "system" / "gvisor"。
 
 # ---------------- 出站配置 ----------------
 [[outbounds]]
@@ -113,11 +144,19 @@ Host = "TODO: 填写你的伪装域名 (通常与 address 一致)"
 type = "direct"             # 直连出站
 tag = "direct"
 
+# ---------------- HTTP 客户端（1.14+ 规则集下载用） ----------------
+# 1.14.0 起，远程规则集「隐式默认 HTTP 客户端（跟随默认出站）」已废弃，1.16.0 移除。
+# 这里显式声明下载用客户端，并让 route.default_http_client 指向它。
+[[http_clients]]
+tag = "rule-download"       # 供 route.rule_set[].http_client 引用
+detour = "proxy"            # 规则集经代理下载，避免 raw.githubusercontent 直连失败
+
 # ---------------- 路由配置 ----------------
 [route]
 final = "proxy"                     # 未命中任何规则的流量默认走代理
 auto_detect_interface = true        # 自动识别物理出口网卡，避免直连回环
 default_domain_resolver = "ali-dns" # 默认域名解析器（1.12+ 推荐显式配置）
+default_http_client = "rule-download" # 远程规则集默认下载客户端（1.14+）
 
 # 自定义高优先级规则集（放在国内直连规则之前，确保如 GitHub 等优先走代理）
 [[route.rule_set]]
@@ -128,11 +167,13 @@ type = "inline"
 domain_suffix = ["github.com", "github.io", "githubusercontent.com", "githubassets.com"]
 
 # 远程规则集：广告域名分类（用于屏蔽广告域名与 DNS 拦截）
+# 说明：URL 走 jsDelivr 的 Fastly CDN 镜像，国内直连比 raw.githubusercontent.com 稳定；
+# 原始地址为 https://raw.githubusercontent.com/SagerNet/sing-geosite/rule-set/<tag>.srs
 [[route.rule_set]]
 tag = "geosite-ads"
 type = "remote"                     # 从远程地址拉取规则集
 format = "binary"                   # 二进制 .srs 格式，体积小、加载快
-url = "https://raw.githubusercontent.com/SagerNet/sing-geosite/rule-set/geosite-category-ads-all.srs"
+url = "https://fastly.jsdelivr.net/gh/SagerNet/sing-geosite@rule-set/geosite-category-ads-all.srs"
 update_interval = "1d"              # 规则集自动更新周期（每 1 天检查更新）
 
 # 远程规则集：Netflix 等流媒体域名分类（配合 streaming-out 分组）
@@ -140,7 +181,7 @@ update_interval = "1d"              # 规则集自动更新周期（每 1 天检
 tag = "geosite-netflix"
 type = "remote"                     # 远程规则集
 format = "binary"                   # 二进制 .srs 格式
-url = "https://raw.githubusercontent.com/SagerNet/sing-geosite/rule-set/geosite-netflix.srs"
+url = "https://fastly.jsdelivr.net/gh/SagerNet/sing-geosite@rule-set/geosite-netflix.srs"
 update_interval = "1d"              # 每 1 天更新一次
 
 # 远程规则集：Telegram 域名分类（配合 telegram-out 分组）
@@ -148,7 +189,7 @@ update_interval = "1d"              # 每 1 天更新一次
 tag = "geosite-telegram"
 type = "remote"                     # 远程规则集
 format = "binary"                   # 二进制 .srs 格式
-url = "https://raw.githubusercontent.com/SagerNet/sing-geosite/rule-set/geosite-telegram.srs"
+url = "https://fastly.jsdelivr.net/gh/SagerNet/sing-geosite@rule-set/geosite-telegram.srs"
 update_interval = "1d"              # 每 1 天更新一次
 
 # 远程规则集：OpenAI / AI 相关域名分类（配合 ai-out 分组）
@@ -156,7 +197,7 @@ update_interval = "1d"              # 每 1 天更新一次
 tag = "geosite-openai"
 type = "remote"                     # 远程规则集
 format = "binary"                   # 二进制 .srs 格式
-url = "https://raw.githubusercontent.com/SagerNet/sing-geosite/rule-set/geosite-openai.srs"
+url = "https://fastly.jsdelivr.net/gh/SagerNet/sing-geosite@rule-set/geosite-openai.srs"
 update_interval = "1d"              # 每 1 天更新一次
 
 # 远程规则集：中国大陆常见域名分类（用于国内域名直连与国内 DNS 分流）
@@ -164,7 +205,7 @@ update_interval = "1d"              # 每 1 天更新一次
 tag = "geosite-cn"
 type = "remote"                     # 远程规则集
 format = "binary"                   # 二进制 .srs 格式
-url = "https://raw.githubusercontent.com/SagerNet/sing-geosite/rule-set/geosite-cn.srs"
+url = "https://fastly.jsdelivr.net/gh/SagerNet/sing-geosite@rule-set/geosite-cn.srs"
 update_interval = "1d"              # 每 1 天更新一次
 
 # 远程规则集：中国大陆 IP 地址段（补充未走域名或已解析为 IP 的国内流量直连）
@@ -172,7 +213,7 @@ update_interval = "1d"              # 每 1 天更新一次
 tag = "geoip-cn"
 type = "remote"                     # 远程规则集
 format = "binary"                   # 二进制 .srs 格式
-url = "https://raw.githubusercontent.com/SagerNet/sing-geoip/rule-set/geoip-cn.srs"
+url = "https://fastly.jsdelivr.net/gh/SagerNet/sing-geoip@rule-set/geoip-cn.srs"
 update_interval = "1d"              # 每 1 天更新一次
 
 # 路由规则（严格按自上而下顺序匹配）
@@ -182,6 +223,17 @@ action = "sniff"                    # 嗅探流量协议与 SNI/域名
 [[route.rules]]
 protocol = "dns"
 action = "hijack-dns"               # 劫持 DNS 流量交由 sing-box DNS 模块处理
+
+# 面板手动模式联动（默认 rule 模式下这两条不生效）
+[[route.rules]]
+clash_mode = "Direct"
+action = "route"
+outbound = "direct"                 # 面板切到「全局直连」时全部直连
+
+[[route.rules]]
+clash_mode = "Proxy"
+action = "route"
+outbound = "proxy"                  # 面板切到「全局代理」时全部走代理
 
 [[route.rules]]
 ip_cidr = ["127.0.0.0/8","::1/128"]
@@ -226,6 +278,12 @@ outbound = "direct"                 # 国内域名与 IP 直连
 ip_is_private = true
 action = "route"
 outbound = "direct"                 # 局域网/私有 IP 直连
+
+# 【可选·防环路】节点是域名时，节点域名本身必须直连，否则「代理连自己」形成环路：
+# [[route.rules]]
+# domain = ["node.example.com"]
+# action = "route"
+# outbound = "direct"
 
 # ---------------- 实验性功能 ----------------
 [experimental.clash_api]
