@@ -4,7 +4,8 @@
 # sing-box 配置模板（TOML）
 #
 # 目标版本 : sing-box 1.14.8（官方最新稳定版） / 1.15.x 语法兼容
-# 校验记录 : 2026-12-07 通过 sing-box 1.14.6 `sing-box check`
+# 校验记录 : 2026-12-10 通过 sing-box 1.14.6 `sing-box check`（含 ntp / find_process / QUIC reject /
+#            interrupt_exist_connections 等新增项）
 # 版本口径 : 官方仓库当前最高发布 tag 为 v1.14.8，1.15.0 仍处于 alpha（v1.15.0-alpha.17，
 #            2026-12-06）。因此本配置按「1.14 稳定版 + 1.15 语义」编写：1.15 新增字段不强制使用，
 #            1.15 起废弃的字段（如 tun.stack）一律不写，升到 1.15 正式版无需再改。
@@ -19,6 +20,24 @@
 [log]
 level = "info"       # 日志级别：trace / debug / info / warn / error / fatal / panic
 timestamp = true     # 每条日志附带时间戳，方便排查问题
+
+# ---------------- NTP 时间同步（可选，默认关闭） ----------------
+# 默认注释掉的原因：
+#   1) 本模板用 VLESS + WebSocket + TLS，VLESS 不做时间戳校验，TLS 只看证书有效期，
+#      系统时钟即使偏几分钟也不影响连接；
+#   2) macOS / Windows / 主流 Linux 都自带系统级校时（macOS 是 timed），休眠唤醒会自动纠正；
+#   3) sing-box 内置 NTP 只把校时结果提供给协议层（Shadowsocks-2022 / VMess 时间戳等），
+#      不修改系统时间，系统时钟真跑飞了它救不回来。
+# 什么情况再打开：换用 VMess（旧 AEAD 有 ±90s 窗口）或 Shadowsocks-2022（重放窗口），
+#   或设备本身没有系统校时能力（软路由、电视盒子、容器、无 RTC 的开发板）。
+# [ntp]
+# enabled = true
+# server = "time.apple.com"   # macOS 常用时间源；国内环境可改为 ntp.aliyun.com
+# server_port = 123
+# interval = "30m"
+# 这里刻意不写 detour：sing-box 不允许 detour 指向「没有任何参数的 direct 出站」
+# （会报 detour to an empty direct outbound makes no sense）。省略 detour 时按默认出站（route.final）发送。
+# 若确实想让校时走直连，请新建一个带参数（例如 tcp_fast_open = true）的 direct 出站，再在 detour 里引用它。
 
 # ---------------- DNS 配置 ----------------
 [dns]
@@ -52,6 +71,14 @@ server = "ali-dns"          # 全局直连模式：一律用国内 DNS
 [[dns.rules]]
 clash_mode = "Proxy"
 server = "google-dns"       # 全局代理模式：一律用海外 DNS
+
+# 进程级 DNS 分流：会议 / 办公 / 系统更新类进程的域名交给国内 DNS 直连解析。
+# 这些进程本来就该直连，若先用海外 DNS 解析，容易出现「国内服务被解析到海外节点」而变慢。
+# 依赖 [route] 的 find_process = true；非 root 运行时可能拿不到进程信息，届时本规则静默不生效（不报错）。
+[[dns.rules]]
+process_name = ["softwareupdated", "WeChat", "TencentMeeting", "ToDesk", "ToDesk_Service", "DingTalk", "Lark", "feishu", "kubectl", "docker"]
+action = "route"
+server = "ali-dns"
 
 [[dns.rules]]
 rule_set = "custom-force-proxy"
@@ -91,24 +118,28 @@ type = "selector"           # 手动切换策略组
 tag = "proxy"
 outbounds = ["vless-ws", "auto", "direct"]
 default = "vless-ws"        # 默认选中的出站
+interrupt_exist_connections = true  # 切换节点时立即断开旧连接（否则下载/视频会卡在旧节点上）
 
 [[outbounds]]
 type = "selector"           # 流媒体专用分组
 tag = "streaming-out"
 outbounds = ["proxy", "vless-ws", "direct"]
 default = "proxy"
+interrupt_exist_connections = true  # 分组切换时立即重连，避免旧连接继续跑在错误节点上
 
 [[outbounds]]
 type = "selector"           # Telegram 专用分组
 tag = "telegram-out"
 outbounds = ["proxy", "vless-ws", "direct"]
 default = "proxy"
+interrupt_exist_connections = true  # 分组切换时立即重连，避免旧连接继续跑在错误节点上
 
 [[outbounds]]
 type = "selector"           # AI 服务专用分组
 tag = "ai-out"
 outbounds = ["proxy", "vless-ws", "direct"]
 default = "proxy"
+interrupt_exist_connections = true  # 分组切换时立即重连，避免旧连接继续跑在错误节点上
 
 [[outbounds]]
 type = "urltest"            # 自动测速选择最低延迟节点
@@ -117,6 +148,7 @@ outbounds = ["vless-ws"]
 url = "https://www.gstatic.com/generate_204"
 interval = "3m"             # 每 3 分钟测速一次
 tolerance = 50              # 延迟差小于 50ms 不频繁切换
+interrupt_exist_connections = true  # 自动切换到更优节点时断开旧连接
 
 [[outbounds]]
 type = "vless"              # 核心节点：VLESS + WebSocket + TLS
@@ -157,6 +189,10 @@ final = "proxy"                     # 未命中任何规则的流量默认走代
 auto_detect_interface = true        # 自动识别物理出口网卡，避免直连回环
 default_domain_resolver = "ali-dns" # 默认域名解析器（1.12+ 推荐显式配置）
 default_http_client = "rule-download" # 远程规则集默认下载客户端（1.14+）
+# 允许规则按「发起连接的进程名」匹配（下面的 process_name 规则依赖它）。
+# 代价：每个新连接都要查一次 socket 归属进程，略微增加开销，并需要 root / 管理员权限运行
+# （macOS: sudo sing-box run；非 root 时进程匹配静默失效，其他规则照常工作）。
+find_process = true
 
 # 自定义高优先级规则集（放在国内直连规则之前，确保如 GitHub 等优先走代理）
 [[route.rule_set]]
@@ -235,6 +271,17 @@ clash_mode = "Proxy"
 action = "route"
 outbound = "proxy"                  # 面板切到「全局代理」时全部走代理
 
+# QUIC(HTTP/3) 处理：本模板的节点是 VLESS + WebSocket，
+# WebSocket 传输不承载 UDP，因此 QUIC 流量根本过不去，只会白等超时。
+# 提前 reject 让浏览器立刻回落到 TCP（YouTube / Google 系站点最明显），比「卡半天再回落」快得多。
+# 放在 clash_mode 之后：面板切到「全局直连」时 QUIC 恢复正常，不被本规则影响。
+# 若你之后换成支持 UDP 的节点（hysteria2 / tuic / wireguard），删掉这条规则即可让 QUIC 走代理。
+# 副作用：国内直连站点（B 站、抖音等自建 QUIC）也会被迫回落 TCP，能用但略损一点性能。
+# 想让直连流量保留 QUIC，就把这条规则挪到「geosite-cn / geoip-cn 直连」那条规则的下方。
+[[route.rules]]
+protocol = "quic"
+action = "reject"
+
 [[route.rules]]
 ip_cidr = ["127.0.0.0/8","::1/128"]
 action = "route"
@@ -248,6 +295,20 @@ outbound = "direct"                 # 本机回环域名直连
 [[route.rules]]
 rule_set = "geosite-ads"
 action = "reject"                   # 拦截广告流量
+
+# 进程级直连：这些 App 的服务器都在国内，走代理只会更慢，还会触发异地登录风控。
+# 依赖上面的 find_process = true；进程名不匹配时规则自动跳过，不影响其它流量。
+[[route.rules]]
+process_name = [
+  "WeChat", "QQ", "TencentMeeting", "wemeetapp",   # 腾讯系
+  "ToDesk", "ToDesk_Service",                        # 远程桌面（走代理会连不上）
+  "DingTalk", "Lark", "feishu",                      # 办公 IM
+  "softwareupdated", "nsurlsessiond",                # 系统更新 / 后台下载
+  "kubectl", "docker", "OrbStack",                   # 开发与容器（连内网集群）
+  "Tailscale", "wireguard-go",                       # 其它 VPN / 组网工具，避免互相打架
+]
+action = "route"
+outbound = "direct"
 
 [[route.rules]]
 rule_set = "custom-force-proxy"
@@ -284,6 +345,23 @@ outbound = "direct"                 # 局域网/私有 IP 直连
 # domain = ["node.example.com"]
 # action = "route"
 # outbound = "direct"
+
+# 【可选·局域网透明网关】把本机当成网关，让整屋子设备共用这套分流（无需写 iptables）：
+# 1) TUN 的 auto_route 已接管本机流量；
+# 2) 额外开一个 53 端口入站，专门接收局域网里的 DNS 请求（需 root 才能监听 53）：
+#    [[inbounds]]
+#    type = "direct"
+#    tag = "dns-in"
+#    listen = "0.0.0.0"
+#    listen_port = 53
+#    network = "udp"
+# 3) 让这个入站的流量进入 sing-box 的 DNS 模块（规则放在 [[route.rules]] 最前面）：
+#    [[route.rules]]
+#    inbound = "dns-in"
+#    action = "hijack-dns"
+# 4) 其它设备的「网关」与「DNS」都指向本机 IP；DNS 必须填公网地址（如 114.114.114.114），
+#    不能填路由器内网地址，否则请求到不了本机。用 DHCP 下发网关/DNS 即可全自动。
+# 提示：不确定是否要开时不要开——只在本机使用时，TUN 已经足够。
 
 # ---------------- 实验性功能 ----------------
 [experimental.clash_api]
